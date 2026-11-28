@@ -1,0 +1,13 @@
+.dart_tool
+.idea
+android
+build
+test
+windows
+.flutter-plugins-dependencies
+.gitattributes
+.metadata
+analysis_options.yaml
+lzu_riding.iml
+pubspec.lock
+upload-keystore.jks

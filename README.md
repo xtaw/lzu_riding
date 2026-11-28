@@ -1,0 +1,36 @@
+# lzu_riding
+
+兰州大学共享电动车非官方客户端，方便学生快速找到最近的车辆并开锁骑行。
+暂不支持支付功能，建议开通学生专享骑行月卡使用。
+
+## 构建初始化
+
+```bash
+flutter create --platforms=windows,android .
+flutter pub get
+```
+
+### Android 权限
+
+`android/` 目录由 `flutter create` 生成，不在本项目压缩包里。若需要手动构建 apk，需要在`android/app/src/main/AndroidManifest.xml` 的 `<manifest>` 标签内加上：
+
+```xml
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+```
+
+## 功能介绍
+
+### 扫描全部车辆
+
+### 开锁骑行
+
+### 骑行状态栏
+
+### 登录状态导出 / 导入
+
+登录后主界面有一个"复制登录状态"按钮，会把 `accessToken`、`refreshToken`、
+`pin`、`deviceId` 打包成 JSON 字符串复制到剪贴板。登录页面有一个"从剪贴板
+导入登录状态"按钮，粘贴后直接解析这段 JSON 并写入本地存储，免输验证码直接
+进入主界面，方便在另一台设备/另一次安装上复用同一个登录态。

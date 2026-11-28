@@ -1,0 +1,867 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart' as ll;
+
+import '../services/geo.dart';
+import '../services/token_storage.dart';
+import '../services/xiaoan_api.dart';
+import 'login_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _BikeMarker {
+  final String carId;
+  final ll.LatLng displayPos;
+  final bool available;
+  final Map<String, dynamic> data;
+  _BikeMarker({
+    required this.carId,
+    required this.displayPos,
+    required this.available,
+    required this.data,
+  });
+}
+
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
+  static const _fallbackSelfPos =
+      ll.LatLng(35.94547288725215, 104.15366311583024);
+  static const _scanStart = 11;
+  static const _scanEnd = 815;
+
+  final _storage = TokenStorage();
+  final _api = XiaoanApi();
+  final _mapController = MapController();
+
+  final Map<String, _BikeMarker> _bikes = {};
+
+  ll.LatLng _selfPos = _fallbackSelfPos;
+  StreamSubscription<Position>? _posSub;
+  bool _locationDenied = false;
+  bool _locationServiceDisabled = false;
+
+  late final AnimationController _pulseController;
+
+  int _concurrency = 10;
+  bool _scanning = false;
+  int _scanDone = 0;
+  int _scanTotal = 0;
+
+  bool _autoResetEnabled = false;
+  String? _autoResetDoneForOrderId;
+
+  Map<String, dynamic>? _rideInfo;
+  DateTime? _rideStartTime;
+  int _rideElapsedSeconds = 0;
+  bool _rideActionBusy = false;
+  Timer? _rideInfoTimer;
+  Timer? _rideTickTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat();
+    _loadSettings();
+    _initLocation();
+    _refreshRideInfo();
+    _rideInfoTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => _refreshRideInfo());
+    _rideTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_rideStartTime != null && mounted) {
+        setState(() => _rideElapsedSeconds =
+            DateTime.now().difference(_rideStartTime!).inSeconds);
+      }
+    });
+  }
+
+  Future<void> _loadSettings() async {
+    final v = await _storage.getAutoReset();
+    if (mounted) setState(() => _autoResetEnabled = v);
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _rideInfoTimer?.cancel();
+    _rideTickTimer?.cancel();
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  bool _isTempParked(Map<String, dynamic> data) =>
+      data['currentTempParkingStartTime'] != null;
+
+  ll.LatLng _actionPosFor(Map<String, dynamic> data) {
+    final lat = (data['lat'] as num?)?.toDouble();
+    final lng = (data['lng'] as num?)?.toDouble();
+    if (lat != null && lng != null) return ll.LatLng(lat, lng);
+    return _selfPos;
+  }
+
+  void _updateBikeMarkerFromRide(Map<String, dynamic> data) {
+    final carId = data['carId']?.toString();
+    final lat = (data['lat'] as num?)?.toDouble();
+    final lng = (data['lng'] as num?)?.toDouble();
+    if (carId == null || lat == null || lng == null) return;
+    final existing = _bikes[carId];
+    final merged = <String, dynamic>{...?existing?.data, ...data};
+    _bikes[carId] = _BikeMarker(
+      carId: carId,
+      displayPos: ll.LatLng(lat, lng),
+      available: _isAvailable(merged),
+      data: merged,
+    );
+  }
+
+  Future<void> _refreshRideInfo() async {
+    try {
+      final data = await _api.getRideInfo(
+        userLat: _selfPos.latitude,
+        userLng: _selfPos.longitude,
+      );
+      if (!mounted) return;
+      if (data.isEmpty || data['carId'] == null) {
+        setState(() => _rideInfo = null);
+        return;
+      }
+      final rideTimeMs = (data['rideTime'] as num?)?.toInt() ?? 0;
+      setState(() {
+        _rideInfo = data;
+        _rideStartTime =
+            DateTime.now().subtract(Duration(milliseconds: rideTimeMs));
+        _rideElapsedSeconds = rideTimeMs ~/ 1000;
+        _updateBikeMarkerFromRide(data);
+      });
+      if (_autoResetEnabled && !_rideActionBusy) {
+        final secs = _rideElapsedSeconds;
+        final orderId = data['orderId']?.toString();
+        if (secs > 14 * 60 &&
+            secs < 15 * 60 &&
+            orderId != null &&
+            orderId != _autoResetDoneForOrderId) {
+          _autoResetDoneForOrderId = orderId;
+          _resetRideDuration();
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _rideInfo = null);
+    }
+  }
+
+  String _formatElapsed(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) return '$h小时$m分$s秒';
+    if (m > 0) return '$m分$s秒';
+    return '$s秒';
+  }
+
+  Future<void> _ringBike() async {
+    final imei = _rideInfo?['imei']?.toString();
+    if (imei == null) return;
+    try {
+      await _api.playBikeVoice(imei);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('响铃请求已发送')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('响铃失败：$e')));
+    }
+  }
+
+  Future<void> _toggleTempPark() async {
+    final data = _rideInfo;
+    if (data == null || _rideActionBusy) return;
+    final carId = data['carId']?.toString();
+    if (carId == null) return;
+    final pos = _actionPosFor(data);
+    setState(() => _rideActionBusy = true);
+    try {
+      if (_isTempParked(data)) {
+        await _api.endTempPark(
+            carId: carId, userLat: pos.latitude, userLng: pos.longitude);
+      } else {
+        await _api.tempPark(
+            carId: carId, userLat: pos.latitude, userLng: pos.longitude);
+      }
+      await _refreshRideInfo();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('操作失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _rideActionBusy = false);
+    }
+  }
+
+  Future<void> _returnBike() async {
+    final data = _rideInfo;
+    if (data == null || _rideActionBusy) return;
+    final carId = data['carId']?.toString();
+    final orderId = data['orderId']?.toString();
+    if (carId == null || orderId == null) return;
+    final pos = _actionPosFor(data);
+    setState(() => _rideActionBusy = true);
+    try {
+      await _api.returnBike(
+        carId: carId,
+        orderId: orderId,
+        userLat: pos.latitude,
+        userLng: pos.longitude,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('还车请求已发送')));
+      }
+      await _refreshRideInfo();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('还车失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _rideActionBusy = false);
+    }
+  }
+
+  Future<void> _resetRideDuration() async {
+    final data = _rideInfo;
+    if (data == null || _rideActionBusy) return;
+    final carId = data['carId']?.toString();
+    final orderId = data['orderId']?.toString();
+    if (carId == null || orderId == null) return;
+    final pos = _actionPosFor(data);
+    setState(() => _rideActionBusy = true);
+    try {
+      await _api.returnBike(
+          carId: carId,
+          orderId: orderId,
+          userLat: pos.latitude,
+          userLng: pos.longitude);
+      await _api.openBikeByNetwork(
+          carId: carId, userLat: pos.latitude, userLng: pos.longitude);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已重置骑行时长')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('重置骑行时长失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _rideActionBusy = false);
+      await _refreshRideInfo();
+    }
+  }
+
+  Future<void> _initLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (mounted) {
+          setState(() {
+            _locationServiceDisabled = true;
+            _locationDenied = false;
+          });
+        }
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          setState(() {
+            _locationDenied = true;
+            _locationServiceDisabled = false;
+          });
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _locationDenied = false;
+          _locationServiceDisabled = false;
+        });
+      }
+      await _posSub?.cancel();
+      _posSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
+      ).listen((p) {
+        if (!mounted) return;
+        setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
+      });
+    } catch (_) {
+      if (mounted) setState(() => _locationDenied = true);
+    }
+  }
+
+  Future<void> _logout() async {
+    await _api.logout();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
+
+  Future<void> _copyLoginState() async {
+    final json = await _storage.exportLoginState();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('登录状态已复制到剪贴板')));
+  }
+
+  bool _isAvailable(Map<String, dynamic> d) {
+    final ridingState = d['ridingState'];
+    final isOnline = d['isOnline'];
+    final isDisconnect = d['isDisconnect'];
+    final isOutofServAera = d['isOutofServAera'];
+    return ridingState == 1 &&
+        isOnline == 1 &&
+        isDisconnect != 1 &&
+        isOutofServAera != 1;
+  }
+
+  Future<void> _scanAll() async {
+    if (_scanning) return;
+    final ridingCarId = _rideInfo?['carId']?.toString();
+    setState(() {
+      _bikes.removeWhere((k, _) => k != ridingCarId);
+    });
+    final ids = List.generate(
+      _scanEnd - _scanStart + 1,
+      (i) => '100600${(_scanStart + i).toString().padLeft(3, '0')}',
+    );
+    setState(() {
+      _scanning = true;
+      _scanDone = 0;
+      _scanTotal = ids.length;
+    });
+
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        if (!mounted || next >= ids.length) return;
+        final carId = ids[next++];
+        try {
+          final data = await _api.getCarInfoData(carId);
+          final lat = (data['lat'] as num?)?.toDouble();
+          final lng = (data['lng'] as num?)?.toDouble();
+          if (lat != null && lng != null) {
+            final marker = _BikeMarker(
+              carId: data['carId']?.toString() ?? carId,
+              displayPos: ll.LatLng(lat, lng),
+              available: _isAvailable(data),
+              data: data,
+            );
+            if (mounted) setState(() => _bikes[marker.carId] = marker);
+          }
+        } catch (_) {
+          // 忽略单个编号查询失败，继续扫描剩下的
+        }
+        if (mounted) setState(() => _scanDone++);
+      }
+    }
+
+    await Future.wait(List.generate(_concurrency, (_) => worker()));
+    if (mounted) setState(() => _scanning = false);
+  }
+
+  void _showSettingsDialog() {
+    final ctrl = TextEditingController(text: '$_concurrency');
+    var autoReset = _autoResetEnabled;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('设置'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '扫描并发请求数'),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('自动重置骑行时长'),
+                subtitle: const Text('骑行时长在 14~15 分钟之间时自动还车并重新开锁'),
+                value: autoReset,
+                onChanged: (v) => setDialogState(() => autoReset = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            TextButton(
+              onPressed: () {
+                final v = int.tryParse(ctrl.text.trim());
+                if (v != null && v > 0) {
+                  setState(() => _concurrency = v);
+                }
+                setState(() => _autoResetEnabled = autoReset);
+                _storage.setAutoReset(autoReset);
+                Navigator.pop(ctx);
+              },
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onTapBike(String carId) async {
+    var bike = _bikes[carId];
+    if (bike == null) return;
+    try {
+      final data = await _api.getCarInfoData(carId);
+      final lat = (data['lat'] as num?)?.toDouble() ?? bike.displayPos.latitude;
+      final lng =
+          (data['lng'] as num?)?.toDouble() ?? bike.displayPos.longitude;
+      bike = _BikeMarker(
+        carId: carId,
+        displayPos: ll.LatLng(lat, lng),
+        available: _isAvailable(data),
+        data: data,
+      );
+      if (mounted) setState(() => _bikes[carId] = bike!);
+    } catch (_) {}
+    if (mounted) _showBikeInfo(bike!);
+  }
+
+  Future<void> _unlock(_BikeMarker bike) async {
+    try {
+      await _api.openBikeByNetwork(
+        carId: bike.carId,
+        userLat: bike.displayPos.latitude,
+        userLng: bike.displayPos.longitude,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('车辆 ${bike.carId} 开锁请求已发送')),
+      );
+      _refreshRideInfo();
+    } on XiaoanApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                '开锁失败：${e.message}${e.code != null ? ' (code=${e.code})' : ''}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('开锁失败：$e')));
+    }
+  }
+
+  void _showBikeInfo(_BikeMarker bike) {
+    final d = bike.data;
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.pedal_bike,
+                    color: bike.available ? Colors.green : Colors.red),
+                const SizedBox(width: 8),
+                Text('车辆 ${bike.carId}',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _infoRow('电量', '${d['restBattery'] ?? '-'}%'),
+            _infoRow('剩余里程', '${d['restMileage'] ?? '-'} km'),
+            _infoRow('在线状态', d['isOnline'] == 1 ? '在线' : '离线'),
+            _infoRow('骑行状态', _ridingStateText(d['ridingState'])),
+            _infoRow('是否超出服务区', d['isOutofServAera'] == 1 ? '是' : '否'),
+            _infoRow('车辆类型', d['carType']?.toString() ?? '-'),
+            _infoRow('经纬度', '${d['lat']}, ${d['lng']}'),
+            if (bike.available) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => _unlock(bike),
+                icon: const Icon(Icons.lock_open),
+                label: const Text('开锁骑行'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _ridingStateText(dynamic v) {
+    switch (v) {
+      case 1:
+        return '空闲可用';
+      case 3:
+        return '骑行中';
+      default:
+        return '$v';
+    }
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(
+              width: 100,
+              child: Text(label, style: const TextStyle(color: Colors.grey))),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRideBar() {
+    final data = _rideInfo;
+    return Material(
+      elevation: 8,
+      color: Theme.of(context).colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: data == null
+            ? const Text('当前没有正在骑行的车辆', style: TextStyle(color: Colors.grey))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.pedal_bike, color: Colors.green),
+                      const SizedBox(width: 8),
+                      Text('骑行中 · 车辆 ${data['carId']}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    children: [
+                      Text('时长：${_formatElapsed(_rideElapsedSeconds)}'),
+                      Text('距离：${data['rideDistance']}m'),
+                      Text(
+                          '计费：${((data['costFee'] as num? ?? 0) / 100).toStringAsFixed(2)}元'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      TextButton.icon(
+                        onPressed: _rideActionBusy ? null : _ringBike,
+                        icon: const Icon(Icons.volume_up),
+                        label: const Text('响铃'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _rideActionBusy ? null : _toggleTempPark,
+                        icon: Icon(
+                            _isTempParked(data) ? Icons.lock_open : Icons.lock),
+                        label: Text(_isTempParked(data) ? '解除临时锁车' : '临时锁车'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _rideActionBusy ? null : _resetRideDuration,
+                        icon: const Icon(Icons.restart_alt),
+                        label: const Text('重置骑行时长'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _rideActionBusy ? null : _returnBike,
+                        icon: const Icon(Icons.flag),
+                        label: const Text('还车'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _pulsingRing({required Color color, required double size}) {
+    return AnimatedBuilder(
+      animation: _pulseController,
+      builder: (context, _) {
+        final t = _pulseController.value;
+        final scale = 1.0 + t * 1.3;
+        final opacity = (1 - t).clamp(0.0, 1.0);
+        return Transform.scale(
+          scale: scale,
+          child: Opacity(
+            opacity: opacity * 0.55,
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSelfMarker() {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        _pulsingRing(color: Colors.blueAccent, size: 26),
+        Container(
+          width: 18,
+          height: 18,
+          decoration: BoxDecoration(
+            color: Colors.blueAccent,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 3),
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withOpacity(0.3),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBikeMarker(_BikeMarker bike, {required bool highlighted}) {
+    final color = bike.available ? Colors.green : Colors.red;
+    if (!highlighted) {
+      return GestureDetector(
+        onTap: () => _onTapBike(bike.carId),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(blurRadius: 2, color: Colors.black26)],
+          ),
+          child: Icon(Icons.pedal_bike, color: color, size: 11),
+        ),
+      );
+    }
+    return GestureDetector(
+      onTap: () => _onTapBike(bike.carId),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          _pulsingRing(color: Colors.amber, size: 32),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.amber, width: 2),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.amber.withOpacity(0.9),
+                    blurRadius: 12,
+                    spreadRadius: 2),
+              ],
+            ),
+            padding: const EdgeInsets.all(5),
+            child: Icon(Icons.pedal_bike, color: color, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ridingCarId = _rideInfo?['carId']?.toString();
+    final normalBikes =
+        _bikes.values.where((b) => b.carId != ridingCarId).toList();
+    final ridingBike = ridingCarId != null ? _bikes[ridingCarId] : null;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: const MapOptions(
+              initialCenter: _fallbackSelfPos,
+              initialZoom: 16,
+              interactionOptions: InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
+            ),
+            children: [
+              TileLayer(
+                urlTemplate:
+                    'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+                subdomains: const ['1', '2', '3', '4'],
+                userAgentPackageName: 'xtaw.lzu_riding',
+              ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _selfPos,
+                    width: 50,
+                    height: 50,
+                    child: _buildSelfMarker(),
+                  ),
+                ],
+              ),
+              MarkerLayer(
+                markers: normalBikes.map((bike) {
+                  return Marker(
+                    point: bike.displayPos,
+                    width: 18,
+                    height: 18,
+                    child: _buildBikeMarker(bike, highlighted: false),
+                  );
+                }).toList(),
+              ),
+              if (ridingBike != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: ridingBike.displayPos,
+                      width: 50,
+                      height: 50,
+                      child: _buildBikeMarker(ridingBike, highlighted: true),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Material(
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _scanning ? null : _scanAll,
+                              icon: _scanning
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.radar),
+                              label: Text(_scanning
+                                  ? '扫描中 $_scanDone/$_scanTotal'
+                                  : '扫描全部车辆'),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: _scanning ? null : _showSettingsDialog,
+                            icon: const Icon(Icons.settings),
+                            tooltip: '设置',
+                          ),
+                          IconButton(
+                            onPressed: _copyLoginState,
+                            icon: const Icon(Icons.content_copy),
+                            tooltip: '复制登录状态',
+                          ),
+                          IconButton(
+                            onPressed: _logout,
+                            icon: const Icon(Icons.logout),
+                            tooltip: '退出登录',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_locationDenied || _locationServiceDisabled) ...[
+                    const SizedBox(height: 8),
+                    Material(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.location_off,
+                                color: Colors.orange),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _locationServiceDisabled
+                                    ? '定位服务未开启，当前显示默认坐标'
+                                    : '未授予定位权限，当前显示默认坐标',
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                if (_locationServiceDisabled) {
+                                  Geolocator.openLocationSettings();
+                                } else {
+                                  Geolocator.openAppSettings();
+                                }
+                              },
+                              child: const Text('去设置'),
+                            ),
+                            TextButton(
+                              onPressed: _initLocation,
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(top: false, child: _buildRideBar()),
+          ),
+        ],
+      ),
+    );
+  }
+}
