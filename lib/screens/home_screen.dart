@@ -60,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _autoResetEnabled = false;
   String? _autoResetDoneForOrderId;
+  bool _autoTempParkAfterAutoReset = false;
 
   Map<String, dynamic>? _rideInfo;
   DateTime? _rideStartTime;
@@ -90,7 +91,13 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSettings() async {
     final v = await _storage.getAutoReset();
-    if (mounted) setState(() => _autoResetEnabled = v);
+    final t = await _storage.getAutoTempParkAfterAutoReset();
+    if (mounted) {
+      setState(() {
+        _autoResetEnabled = v;
+        _autoTempParkAfterAutoReset = t;
+      });
+    }
   }
 
   @override
@@ -154,7 +161,7 @@ class _HomeScreenState extends State<HomeScreen>
             orderId != null &&
             orderId != _autoResetDoneForOrderId) {
           _autoResetDoneForOrderId = orderId;
-          _resetRideDuration();
+          _resetRideDuration(autoTempPark: _autoTempParkAfterAutoReset);
         }
       }
     } catch (_) {
@@ -242,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _resetRideDuration() async {
+  Future<void> _resetRideDuration({bool autoTempPark = false}) async {
     final data = _rideInfo;
     if (data == null || _rideActionBusy) return;
     final carId = data['carId']?.toString();
@@ -258,6 +265,10 @@ class _HomeScreenState extends State<HomeScreen>
           userLng: pos.longitude);
       await _api.openBikeByNetwork(
           carId: carId, userLat: pos.latitude, userLng: pos.longitude);
+      if (autoTempPark) {
+        await _api.tempPark(
+            carId: carId, userLat: pos.latitude, userLng: pos.longitude);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('已重置骑行时长')));
@@ -426,6 +437,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _showSettingsDialog() {
     final ctrl = TextEditingController(text: '$_concurrency');
     var autoReset = _autoResetEnabled;
+    var autoTempPark = _autoTempParkAfterAutoReset;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -448,6 +460,13 @@ class _HomeScreenState extends State<HomeScreen>
                 value: autoReset,
                 onChanged: (v) => setDialogState(() => autoReset = v),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('自动临时锁车'),
+                subtitle: const Text('自动重置骑行时长成功后自动临时锁车'),
+                value: autoTempPark,
+                onChanged: (v) => setDialogState(() => autoTempPark = v),
+              ),
             ],
           ),
           actions: [
@@ -459,8 +478,12 @@ class _HomeScreenState extends State<HomeScreen>
                 if (v != null && v > 0) {
                   setState(() => _concurrency = v);
                 }
-                setState(() => _autoResetEnabled = autoReset);
+                setState(() {
+                  _autoResetEnabled = autoReset;
+                  _autoTempParkAfterAutoReset = autoTempPark;
+                });
                 _storage.setAutoReset(autoReset);
+                _storage.setAutoTempParkAfterAutoReset(autoTempPark);
                 Navigator.pop(ctx);
               },
               child: const Text('确定'),

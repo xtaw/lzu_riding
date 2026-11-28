@@ -8,6 +8,8 @@ class TokenStorage {
   static const _kPin = 'xa_pin';
   static const _kDeviceId = 'xa_device_id';
   static const _kAutoReset = 'xa_auto_reset';
+  static const _kAutoTempParkAfterAutoReset =
+      'xa_auto_temp_park_after_auto_reset';
 
   Future<void> saveTokens({
     required String accessToken,
@@ -65,6 +67,16 @@ class TokenStorage {
   Future<void> setAutoReset(bool value) async {
     final sp = await SharedPreferences.getInstance();
     await sp.setBool(_kAutoReset, value);
+  }
+
+  Future<bool> getAutoTempParkAfterAutoReset() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getBool(_kAutoTempParkAfterAutoReset) ?? false;
+  }
+
+  Future<void> setAutoTempParkAfterAutoReset(bool value) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_kAutoTempParkAfterAutoReset, value);
   }
 
   Future<String> exportLoginState() async {
