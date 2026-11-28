@@ -739,7 +739,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
     final isRiding = style == _BikeMarkerStyle.riding;
-    final ringColor = isRiding ? Colors.amber : Colors.blue;
+    final ringColor = isRiding ? Colors.amber : Colors.blueAccent;
     final ringSize = isRiding ? 32.0 : 26.0;
     final iconSize = isRiding ? 18.0 : 14.0;
     final padding = isRiding ? 5.0 : 3.0;
