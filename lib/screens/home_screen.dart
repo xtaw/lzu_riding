@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 
 import '../services/geo.dart';
 import '../services/token_storage.dart';
@@ -303,15 +305,31 @@ class _HomeScreenState extends State<HomeScreen>
         });
       }
       await _posSub?.cancel();
-      _posSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
-        ),
-      ).listen((p) {
-        if (!mounted) return;
-        setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
-      });
+      final LocationSettings locationSettings =
+          defaultTargetPlatform == TargetPlatform.android
+              ? AndroidSettings(
+                  accuracy: LocationAccuracy.high,
+                  distanceFilter: 5,
+                  forceLocationManager: true,
+                  intervalDuration: const Duration(seconds: 3),
+                )
+              : const LocationSettings(
+                  accuracy: LocationAccuracy.high, distanceFilter: 5);
+      try {
+        final p = await Geolocator.getCurrentPosition(
+            locationSettings: locationSettings);
+        if (mounted) {
+          setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
+        }
+      } catch (_) {}
+      _posSub = Geolocator.getPositionStream(locationSettings: locationSettings)
+          .listen(
+        (p) {
+          if (!mounted) return;
+          setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
+        },
+        onError: (_) => _initLocation(),
+      );
     } catch (_) {
       if (mounted) setState(() => _locationDenied = true);
     }
