@@ -804,16 +804,6 @@ class _HomeScreenState extends State<HomeScreen>
                 userAgentPackageName: 'xtaw.lzu_riding',
               ),
               MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _selfPos,
-                    width: 50,
-                    height: 50,
-                    child: _buildSelfMarker(),
-                  ),
-                ],
-              ),
-              MarkerLayer(
                 markers: normalBikes.map((bike) {
                   return Marker(
                     point: bike.displayPos,
@@ -847,6 +837,16 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ],
                 ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _selfPos,
+                    width: 50,
+                    height: 50,
+                    child: _buildSelfMarker(),
+                  ),
+                ],
+              ),
             ],
           ),
           SafeArea(
