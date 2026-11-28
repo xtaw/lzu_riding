@@ -181,8 +181,7 @@ class _HomeScreenState extends State<HomeScreen>
     return '$s秒';
   }
 
-  Future<void> _ringBike() async {
-    final imei = _rideInfo?['imei']?.toString();
+  Future<void> _ringBikeFor(String? imei) async {
     if (imei == null) return;
     try {
       await _api.playBikeVoice(imei);
@@ -573,14 +572,29 @@ class _HomeScreenState extends State<HomeScreen>
             _infoRow('是否超出服务区', d['isOutofServAera'] == 1 ? '是' : '否'),
             _infoRow('车辆类型', d['carType']?.toString() ?? '-'),
             _infoRow('经纬度', '${d['lat']}, ${d['lng']}'),
-            if (bike.available) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => _unlock(bike),
-                icon: const Icon(Icons.lock_open),
-                label: const Text('开锁骑行'),
-              ),
-            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        _ringBikeFor(bike.data['imei']?.toString()),
+                    icon: const Icon(Icons.volume_up),
+                    label: const Text('响铃'),
+                  ),
+                ),
+                if (bike.available) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _unlock(bike),
+                      icon: const Icon(Icons.lock_open),
+                      label: const Text('开锁骑行'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
       ),
@@ -649,7 +663,11 @@ class _HomeScreenState extends State<HomeScreen>
                     runSpacing: 4,
                     children: [
                       TextButton.icon(
-                        onPressed: _rideActionBusy ? null : _ringBike,
+                        onPressed: _rideActionBusy
+                            ? null
+                            : () {
+                                _ringBikeFor(_rideInfo?['imei']?.toString());
+                              },
                         icon: const Icon(Icons.volume_up),
                         label: const Text('响铃'),
                       ),
