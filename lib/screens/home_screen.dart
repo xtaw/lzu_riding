@@ -33,6 +33,8 @@ class _BikeMarker {
   });
 }
 
+enum _BikeMarkerStyle { normal, selected, riding }
+
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _fallbackSelfPos =
@@ -45,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen>
   final _mapController = MapController();
 
   final Map<String, _BikeMarker> _bikes = {};
+  String? _selectedBikeId;
 
   ll.LatLng _selfPos = _fallbackSelfPos;
   StreamSubscription<Position>? _posSub;
@@ -497,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _onTapBike(String carId) async {
     var bike = _bikes[carId];
     if (bike == null) return;
+    setState(() => _selectedBikeId = carId);
     try {
       final data = await _api.getCarInfoData(carId);
       final lat = (data['lat'] as num?)?.toDouble() ?? bike.displayPos.latitude;
@@ -719,9 +723,9 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildBikeMarker(_BikeMarker bike, {required bool highlighted}) {
+  Widget _buildBikeMarker(_BikeMarker bike, _BikeMarkerStyle style) {
     final color = bike.available ? Colors.green : Colors.red;
-    if (!highlighted) {
+    if (style == _BikeMarkerStyle.normal) {
       return GestureDetector(
         onTap: () => _onTapBike(bike.carId),
         child: Container(
@@ -734,26 +738,32 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     }
+    final isRiding = style == _BikeMarkerStyle.riding;
+    final ringColor = isRiding ? Colors.amber : Colors.blue;
+    final ringSize = isRiding ? 32.0 : 26.0;
+    final iconSize = isRiding ? 18.0 : 14.0;
+    final padding = isRiding ? 5.0 : 3.0;
     return GestureDetector(
       onTap: () => _onTapBike(bike.carId),
       child: Stack(
         alignment: Alignment.center,
         children: [
-          _pulsingRing(color: Colors.amber, size: 32),
+          _pulsingRing(color: ringColor, size: ringSize),
           Container(
             decoration: BoxDecoration(
               color: Colors.white,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.amber, width: 2),
+              border: Border.all(color: ringColor, width: 2),
               boxShadow: [
                 BoxShadow(
-                    color: Colors.amber.withOpacity(0.9),
-                    blurRadius: 12,
-                    spreadRadius: 2),
+                  color: ringColor.withOpacity(0.9),
+                  blurRadius: isRiding ? 12 : 10,
+                  spreadRadius: isRiding ? 2 : 1,
+                ),
               ],
             ),
-            padding: const EdgeInsets.all(5),
-            child: Icon(Icons.pedal_bike, color: color, size: 18),
+            padding: EdgeInsets.all(padding),
+            child: Icon(Icons.pedal_bike, color: color, size: iconSize),
           ),
         ],
       ),
@@ -763,8 +773,12 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final ridingCarId = _rideInfo?['carId']?.toString();
-    final normalBikes =
-        _bikes.values.where((b) => b.carId != ridingCarId).toList();
+    final selectedBikeId =
+        _selectedBikeId != ridingCarId ? _selectedBikeId : null;
+    final normalBikes = _bikes.values
+        .where((b) => b.carId != ridingCarId && b.carId != selectedBikeId)
+        .toList();
+    final selectedBike = selectedBikeId != null ? _bikes[selectedBikeId] : null;
     final ridingBike = ridingCarId != null ? _bikes[ridingCarId] : null;
 
     return Scaffold(
@@ -772,12 +786,15 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           FlutterMap(
             mapController: _mapController,
-            options: const MapOptions(
+            options: MapOptions(
               initialCenter: _fallbackSelfPos,
               initialZoom: 16,
-              interactionOptions: InteractionOptions(
-                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all &
+                    ~InteractiveFlag.rotate &
+                    ~InteractiveFlag.doubleTapZoom,
               ),
+              onTap: (_, __) => setState(() => _selectedBikeId = null),
             ),
             children: [
               TileLayer(
@@ -802,10 +819,22 @@ class _HomeScreenState extends State<HomeScreen>
                     point: bike.displayPos,
                     width: 18,
                     height: 18,
-                    child: _buildBikeMarker(bike, highlighted: false),
+                    child: _buildBikeMarker(bike, _BikeMarkerStyle.normal),
                   );
                 }).toList(),
               ),
+              if (selectedBike != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: selectedBike.displayPos,
+                      width: 34,
+                      height: 34,
+                      child: _buildBikeMarker(
+                          selectedBike, _BikeMarkerStyle.selected),
+                    ),
+                  ],
+                ),
               if (ridingBike != null)
                 MarkerLayer(
                   markers: [
@@ -813,7 +842,8 @@ class _HomeScreenState extends State<HomeScreen>
                       point: ridingBike.displayPos,
                       width: 50,
                       height: 50,
-                      child: _buildBikeMarker(ridingBike, highlighted: true),
+                      child:
+                          _buildBikeMarker(ridingBike, _BikeMarkerStyle.riding),
                     ),
                   ],
                 ),
