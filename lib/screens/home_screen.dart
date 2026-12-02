@@ -48,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   final Map<String, _BikeMarker> _bikes = {};
   String? _selectedBikeId;
+  Timer? _selectedRefreshTimer;
 
   ll.LatLng _selfPos = _fallbackSelfPos;
   StreamSubscription<Position>? _posSub;
@@ -83,6 +84,8 @@ class _HomeScreenState extends State<HomeScreen>
     _loadSettings();
     _initLocation();
     _refreshRideInfo();
+    _selectedRefreshTimer = Timer.periodic(
+        const Duration(seconds: 1), (_) => _refreshSelectedBike());
     _rideInfoTimer =
         Timer.periodic(const Duration(seconds: 5), (_) => _refreshRideInfo());
     _rideTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -107,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     _posSub?.cancel();
+    _selectedRefreshTimer?.cancel();
     _rideInfoTimer?.cancel();
     _rideTickTimer?.cancel();
     _pulseController.dispose();
@@ -136,6 +140,24 @@ class _HomeScreenState extends State<HomeScreen>
       available: _isAvailable(merged),
       data: merged,
     );
+  }
+
+  Future<void> _refreshSelectedBike() async {
+    final bikeId = _selectedBikeId;
+    if (bikeId == null) return;
+    try {
+      final data = await _api.getCarInfoData(bikeId);
+      final lat = (data['lat'] as num?)?.toDouble();
+      final lng = (data['lng'] as num?)?.toDouble();
+      if (lat == null || lng == null) return;
+      final marker = _BikeMarker(
+        carId: data['carId']?.toString() ?? bikeId,
+        displayPos: ll.LatLng(lat, lng),
+        available: _isAvailable(data),
+        data: data,
+      );
+      if (mounted) setState(() => _bikes[marker.carId] = marker);
+    } catch (_) {}
   }
 
   Future<void> _refreshRideInfo() async {
