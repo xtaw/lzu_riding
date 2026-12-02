@@ -53,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   StreamSubscription<Position>? _posSub;
   bool _locationDenied = false;
   bool _locationServiceDisabled = false;
+  bool _didCenterOnSelf = false;
 
   late final AnimationController _pulseController;
 
@@ -332,14 +333,24 @@ class _HomeScreenState extends State<HomeScreen>
         final p = await Geolocator.getCurrentPosition(
             locationSettings: locationSettings);
         if (mounted) {
-          setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
+          final pos = Geo.wgs84ToGcj02(p.latitude, p.longitude);
+          setState(() => _selfPos = pos);
+          if (!_didCenterOnSelf) {
+            _didCenterOnSelf = true;
+            _mapController.move(pos, _mapController.camera.zoom);
+          }
         }
       } catch (_) {}
       _posSub = Geolocator.getPositionStream(locationSettings: locationSettings)
           .listen(
         (p) {
           if (!mounted) return;
-          setState(() => _selfPos = Geo.wgs84ToGcj02(p.latitude, p.longitude));
+          final pos = Geo.wgs84ToGcj02(p.latitude, p.longitude);
+          setState(() => _selfPos = pos);
+          if (!_didCenterOnSelf) {
+            _didCenterOnSelf = true;
+            _mapController.move(pos, _mapController.camera.zoom);
+          }
         },
         onError: (_) => _initLocation(),
       );
@@ -425,9 +436,7 @@ class _HomeScreenState extends State<HomeScreen>
             );
             if (mounted) setState(() => _bikes[marker.carId] = marker);
           }
-        } catch (_) {
-          // 忽略单个编号查询失败，继续扫描剩下的
-        }
+        } catch (_) {}
         if (mounted) setState(() => _scanDone++);
       }
     }
