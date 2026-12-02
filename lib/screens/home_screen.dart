@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../services/geo.dart';
 import '../services/token_storage.dart';
 import '../services/xiaoan_api.dart';
 import 'login_screen.dart';
+import 'qr_scan_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -467,6 +469,62 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) setState(() => _scanning = false);
   }
 
+  Future<void> _queryAndSelectBikeId(String bikeId) async {
+    try {
+      final data = await _api.getCarInfoData(bikeId);
+      final lat = (data['lat'] as num?)?.toDouble();
+      final lng = (data['lng'] as num?)?.toDouble();
+      if (lat == null || lng == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('未查询到该车辆')));
+        }
+        return;
+      }
+      final marker = _BikeMarker(
+        carId: data['carId']?.toString() ?? bikeId,
+        displayPos: ll.LatLng(lat, lng),
+        available: _isAvailable(data),
+        data: data,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bikes[marker.carId] = marker;
+        _selectedBikeId = marker.carId;
+      });
+      _mapController.move(marker.displayPos, _mapController.camera.zoom);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('查询失败：$e')));
+      }
+    }
+  }
+
+  Future<void> _scanQrCode() async {
+    if (!Platform.isAndroid) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('扫码功能仅支持 Android')));
+      }
+      return;
+    }
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScanScreen()),
+    );
+    if (raw == null) return;
+    final uri = Uri.tryParse(raw);
+    final carId = uri?.queryParameters['carId'];
+    if (carId == null || carId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('未能从二维码中解析出车辆编号')));
+      }
+      return;
+    }
+    await _queryAndSelectBikeId(carId);
+  }
+
   Future<void> _searchByBikeId() async {
     final ctrl = TextEditingController(text: "100600");
     final input = await showDialog<String>(
@@ -489,35 +547,7 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
     if (input == null || input.isEmpty) return;
-    try {
-      final data = await _api.getCarInfoData(input);
-      final lat = (data['lat'] as num?)?.toDouble();
-      final lng = (data['lng'] as num?)?.toDouble();
-      if (lat == null || lng == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('未查询到该车辆')));
-        }
-        return;
-      }
-      final marker = _BikeMarker(
-        carId: data['carId']?.toString() ?? input,
-        displayPos: ll.LatLng(lat, lng),
-        available: _isAvailable(data),
-        data: data,
-      );
-      if (!mounted) return;
-      setState(() {
-        _bikes[marker.carId] = marker;
-        _selectedBikeId = marker.carId;
-      });
-      _mapController.move(marker.displayPos, _mapController.camera.zoom);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('查询失败：$e')));
-      }
-    }
+    await _queryAndSelectBikeId(input);
   }
 
   void _showSettingsDialog() {
@@ -986,6 +1016,11 @@ class _HomeScreenState extends State<HomeScreen>
                                   ? '扫描中 $_scanDone/$_scanTotal'
                                   : '扫描全部车辆'),
                             ),
+                          ),
+                          IconButton(
+                            onPressed: _scanQrCode,
+                            icon: const Icon(Icons.qr_code_scanner),
+                            tooltip: '扫码查询',
                           ),
                           IconButton(
                             onPressed: _searchByBikeId,
