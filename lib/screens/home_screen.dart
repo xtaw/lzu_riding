@@ -614,8 +614,14 @@ class _HomeScreenState extends State<HomeScreen>
     switch (v) {
       case 1:
         return '空闲可用';
+      case 2:
+        return '被他人骑行';
       case 3:
-        return '骑行中';
+        return '被他人临时锁车';
+      case 4:
+        return '故障中';
+      case 5:
+        return '电量过低';
       default:
         return '$v';
     }
