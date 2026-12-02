@@ -1012,15 +1012,13 @@ class _HomeScreenState extends State<HomeScreen>
                                           strokeWidth: 2),
                                     )
                                   : const Icon(Icons.radar),
-                              label: Text(_scanning
-                                  ? '扫描中 $_scanDone/$_scanTotal'
-                                  : '扫描全部车辆'),
+                              label: Text(
+                                _scanning
+                                    ? '扫描中 $_scanDone/$_scanTotal'
+                                    : '扫描全部车辆',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                          IconButton(
-                            onPressed: _scanQrCode,
-                            icon: const Icon(Icons.qr_code_scanner),
-                            tooltip: '扫码查询',
                           ),
                           IconButton(
                             onPressed: _searchByBikeId,
@@ -1028,19 +1026,33 @@ class _HomeScreenState extends State<HomeScreen>
                             tooltip: '按编号查询',
                           ),
                           IconButton(
-                            onPressed: _scanning ? null : _showSettingsDialog,
-                            icon: const Icon(Icons.settings),
-                            tooltip: '设置',
+                            onPressed: _scanQrCode,
+                            icon: const Icon(Icons.qr_code_scanner),
+                            tooltip: '扫码查询',
                           ),
-                          IconButton(
-                            onPressed: _copyLoginState,
-                            icon: const Icon(Icons.content_copy),
-                            tooltip: '复制登录状态',
-                          ),
-                          IconButton(
-                            onPressed: _logout,
-                            icon: const Icon(Icons.logout),
-                            tooltip: '退出登录',
+                          PopupMenuButton<String>(
+                            tooltip: '更多',
+                            onSelected: (value) {
+                              switch (value) {
+                                case 'settings':
+                                  if (!_scanning) _showSettingsDialog();
+                                  break;
+                                case 'copy':
+                                  _copyLoginState();
+                                  break;
+                                case 'logout':
+                                  _logout();
+                                  break;
+                              }
+                            },
+                            itemBuilder: (ctx) => const [
+                              PopupMenuItem(
+                                  value: 'settings', child: Text('设置')),
+                              PopupMenuItem(
+                                  value: 'copy', child: Text('复制登录状态')),
+                              PopupMenuItem(
+                                  value: 'logout', child: Text('退出登录')),
+                            ],
                           ),
                         ],
                       ),
