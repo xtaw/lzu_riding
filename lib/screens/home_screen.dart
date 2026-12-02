@@ -245,7 +245,7 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('还车失败：$e')));
+            .showSnackBar(SnackBar(content: Text('还车失败（余额不足或车辆不在还车点）：$e')));
       }
     } finally {
       if (mounted) setState(() => _rideActionBusy = false);
