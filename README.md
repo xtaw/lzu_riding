@@ -41,7 +41,7 @@ flutter pub get
 ### 重置骑行时长
 一键还车并立刻重新开锁，刷新骑行时长，避免超过 15 分钟无法用月卡免单
 
-注：自动重置功能在后台可能无法正常运行，不建议使用
+注：自动重置功能在后台可能无法正常运行（如车辆未在还车区，安卓系统限制后台运行），不建议使用
 
 <img width="705" height="471" alt="image" src="https://github.com/user-attachments/assets/1b9a3724-7a88-473b-a2d7-5ba53e85f0c5" />
 
