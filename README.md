@@ -29,9 +29,16 @@ flutter pub get
 ### 登录账号
 <img width="2220" height="1250" alt="image" src="https://github.com/user-attachments/assets/17ec3e55-4f72-4262-af19-a1c068cb076f" />
 
-
 ### 扫描全部车辆
 <img width="2220" height="1250" alt="image" src="https://github.com/user-attachments/assets/e1bed900-c94e-41af-aaf0-400a2505a8db" />
+
+### 扫码查询车辆
+仅在 Android 端支持
+
+<img width="2220" height="1250" alt="image" src="https://github.com/user-attachments/assets/968cb247-4d3f-44be-bcc9-4fbb5cf4273a" />
+
+### 根据编号查询车辆
+<img width="2220" height="1250" alt="image" src="https://github.com/user-attachments/assets/e6b529d4-d982-408f-8d65-e6c09e5ab227" />
 
 ### 开锁骑行
 <img width="2220" height="1250" alt="image" src="https://github.com/user-attachments/assets/19005818-e813-4bbd-b94a-774a90ed92c2" />
