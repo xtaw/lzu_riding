@@ -467,6 +467,59 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) setState(() => _scanning = false);
   }
 
+  Future<void> _searchByBikeId() async {
+    final ctrl = TextEditingController(text: "100600");
+    final input = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('按编号查询车辆'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '车辆编号'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('查询')),
+        ],
+      ),
+    );
+    if (input == null || input.isEmpty) return;
+    try {
+      final data = await _api.getCarInfoData(input);
+      final lat = (data['lat'] as num?)?.toDouble();
+      final lng = (data['lng'] as num?)?.toDouble();
+      if (lat == null || lng == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('未查询到该车辆')));
+        }
+        return;
+      }
+      final marker = _BikeMarker(
+        carId: data['carId']?.toString() ?? input,
+        displayPos: ll.LatLng(lat, lng),
+        available: _isAvailable(data),
+        data: data,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bikes[marker.carId] = marker;
+        _selectedBikeId = marker.carId;
+      });
+      _mapController.move(marker.displayPos, _mapController.camera.zoom);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('查询失败：$e')));
+      }
+    }
+  }
+
   void _showSettingsDialog() {
     final ctrl = TextEditingController(text: '$_concurrency');
     var autoReset = _autoResetEnabled;
@@ -933,6 +986,11 @@ class _HomeScreenState extends State<HomeScreen>
                                   ? '扫描中 $_scanDone/$_scanTotal'
                                   : '扫描全部车辆'),
                             ),
+                          ),
+                          IconButton(
+                            onPressed: _searchByBikeId,
+                            icon: const Icon(Icons.search),
+                            tooltip: '按编号查询',
                           ),
                           IconButton(
                             onPressed: _scanning ? null : _showSettingsDialog,
