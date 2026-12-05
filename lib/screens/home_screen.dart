@@ -106,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen>
         const Duration(seconds: 3), (_) => _refreshSelectedBike());
     _rideInfoTimer =
         Timer.periodic(const Duration(seconds: 5), (_) => _refreshRideInfo());
-    _rideTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _rideTickTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (_rideStartTime != null) {
         _rideElapsedNotifier.value =
             DateTime.now().difference(_rideStartTime!).inSeconds;
