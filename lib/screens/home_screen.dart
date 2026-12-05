@@ -100,8 +100,7 @@ class _HomeScreenState extends State<HomeScreen>
     _loadFences();
     _refreshRideInfo();
     _fenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      final selected = _selectedBikeId != null ? _bikes[_selectedBikeId] : null;
-      _loadFences(selected?.displayPos);
+      _loadFences();
     });
     _selectedRefreshTimer = Timer.periodic(
         const Duration(seconds: 3), (_) => _refreshSelectedBike());
