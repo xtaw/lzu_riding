@@ -224,11 +224,7 @@ class _HomeScreenState extends State<HomeScreen>
         _parkingPointsById.addAll(newParkingPoints);
         _noParkingPointsById.addAll(newNoParkingPoints);
       });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('获取服务区/还车点失败：$e')));
-      }
+    } catch (_) {
     } finally {
       if (mounted) setState(() => _loadingFences = false);
     }
@@ -312,9 +308,7 @@ class _HomeScreenState extends State<HomeScreen>
           _resetRideDuration(autoTempPark: _autoTempParkAfterAutoReset);
         }
       }
-    } catch (_) {
-      if (mounted) setState(() => _rideInfo = null);
-    }
+    } catch (_) {}
   }
 
   String _formatElapsed(int seconds) {
