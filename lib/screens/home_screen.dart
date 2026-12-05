@@ -386,8 +386,13 @@ class _HomeScreenState extends State<HomeScreen>
       await _refreshRideInfo();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('还车失败（余额不足或车辆不在还车点）：$e')));
+        if (e is XiaoanApiException && e.code == '0') {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('还车失败：车辆不在还车点')));
+        } else {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('还车失败：$e')));
+        }
       }
     } finally {
       if (mounted) setState(() => _rideActionBusy = false);
