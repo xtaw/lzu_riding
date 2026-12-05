@@ -1039,7 +1039,8 @@ class _HomeScreenState extends State<HomeScreen>
     return Scaffold(
       floatingActionButton: FloatingActionButton.small(
         onPressed: () => setState(() => _showParking = !_showParking),
-        backgroundColor: _showParking ? const Color(0xFF00C853) : Colors.grey,
+        backgroundColor:
+            _showParking ? Theme.of(context).colorScheme.primary : Colors.grey,
         tooltip: _showParking ? '隐藏停车点' : '显示停车点',
         child: Icon(_showParking ? Icons.local_parking : Icons.visibility_off,
             color: Colors.white),
