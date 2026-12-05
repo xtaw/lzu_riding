@@ -476,6 +476,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (!_didCenterOnSelf) {
             _didCenterOnSelf = true;
             _mapController.move(pos, _mapController.camera.zoom);
+            _loadFences(pos);
           }
         }
       } catch (_) {}
