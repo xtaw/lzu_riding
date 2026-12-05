@@ -1074,6 +1074,8 @@ class _HomeScreenState extends State<HomeScreen>
                     'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
                 subdomains: const ['1', '2', '3', '4'],
                 userAgentPackageName: 'xtaw.lzu_riding',
+                minNativeZoom: 3,
+                maxNativeZoom: 18,
               ),
               if (_serviceAreaPolygons.isNotEmpty)
                 PolygonLayer(
