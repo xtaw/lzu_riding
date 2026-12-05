@@ -61,11 +61,14 @@ class _HomeScreenState extends State<HomeScreen>
   String? _selectedBikeId;
   Timer? _selectedRefreshTimer;
 
-  ll.LatLng _selfPos = _fallbackSelfPos;
+  final _selfPosNotifier = ValueNotifier<ll.LatLng>(_fallbackSelfPos);
   StreamSubscription<Position>? _posSub;
   bool _locationDenied = false;
   bool _locationServiceDisabled = false;
   bool _didCenterOnSelf = false;
+
+  final ValueNotifier<LatLngBounds?> _visibleBoundsNotifier =
+      ValueNotifier(null);
 
   late final AnimationController _pulseController;
 
@@ -80,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Map<String, dynamic>? _rideInfo;
   DateTime? _rideStartTime;
-  int _rideElapsedSeconds = 0;
+  final _rideElapsedNotifier = ValueNotifier<int>(0);
   bool _rideActionBusy = false;
   Timer? _rideInfoTimer;
   Timer? _rideTickTimer;
@@ -101,14 +104,18 @@ class _HomeScreenState extends State<HomeScreen>
       _loadFences(selected?.displayPos);
     });
     _selectedRefreshTimer = Timer.periodic(
-        const Duration(seconds: 1), (_) => _refreshSelectedBike());
+        const Duration(seconds: 3), (_) => _refreshSelectedBike());
     _rideInfoTimer =
         Timer.periodic(const Duration(seconds: 5), (_) => _refreshRideInfo());
     _rideTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_rideStartTime != null && mounted) {
-        setState(() => _rideElapsedSeconds =
-            DateTime.now().difference(_rideStartTime!).inSeconds);
+      if (_rideStartTime != null) {
+        _rideElapsedNotifier.value =
+            DateTime.now().difference(_rideStartTime!).inSeconds;
       }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _visibleBoundsNotifier.value = _mapController.camera.visibleBounds;
     });
   }
 
@@ -130,6 +137,9 @@ class _HomeScreenState extends State<HomeScreen>
     _selectedRefreshTimer?.cancel();
     _rideInfoTimer?.cancel();
     _rideTickTimer?.cancel();
+    _selfPosNotifier.dispose();
+    _visibleBoundsNotifier.dispose();
+    _rideElapsedNotifier.dispose();
     _pulseController.dispose();
     super.dispose();
   }
@@ -141,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen>
     final lat = (data['lat'] as num?)?.toDouble();
     final lng = (data['lng'] as num?)?.toDouble();
     if (lat != null && lng != null) return ll.LatLng(lat, lng);
-    return _selfPos;
+    return _selfPosNotifier.value;
   }
 
   List<ll.LatLng> _parsePointList(List? pointList) {
@@ -157,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadFences([ll.LatLng? pos]) async {
     if (_loadingFences) return;
-    final target = pos ?? _selfPos;
+    final target = pos ?? _selfPosNotifier.value;
     setState(() => _loadingFences = true);
     try {
       final service = await _api.getServiceArea(
@@ -277,8 +287,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _refreshRideInfo() async {
     try {
       final data = await _api.getRideInfo(
-        userLat: _selfPos.latitude,
-        userLng: _selfPos.longitude,
+        userLat: _selfPosNotifier.value.latitude,
+        userLng: _selfPosNotifier.value.longitude,
       );
       if (!mounted) return;
       if (data.isEmpty || data['carId'] == null) {
@@ -286,15 +296,15 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
       final rideTimeMs = (data['rideTime'] as num?)?.toInt() ?? 0;
+      _rideElapsedNotifier.value = rideTimeMs ~/ 1000;
       setState(() {
         _rideInfo = data;
         _rideStartTime =
             DateTime.now().subtract(Duration(milliseconds: rideTimeMs));
-        _rideElapsedSeconds = rideTimeMs ~/ 1000;
         _updateBikeMarkerFromRide(data);
       });
       if (_autoResetEnabled && !_rideActionBusy) {
-        final secs = _rideElapsedSeconds;
+        final secs = _rideElapsedNotifier.value;
         final orderId = data['orderId']?.toString();
         if (secs > 14 * 60 &&
             secs < 15 * 60 &&
@@ -470,7 +480,7 @@ class _HomeScreenState extends State<HomeScreen>
             locationSettings: locationSettings);
         if (mounted) {
           final pos = Geo.wgs84ToGcj02(p.latitude, p.longitude);
-          setState(() => _selfPos = pos);
+          setState(() => _selfPosNotifier.value = pos);
           if (!_didCenterOnSelf) {
             _didCenterOnSelf = true;
             _mapController.move(pos, _mapController.camera.zoom);
@@ -482,7 +492,7 @@ class _HomeScreenState extends State<HomeScreen>
         (p) {
           if (!mounted) return;
           final pos = Geo.wgs84ToGcj02(p.latitude, p.longitude);
-          setState(() => _selfPos = pos);
+          setState(() => _selfPosNotifier.value = pos);
           if (!_didCenterOnSelf) {
             _didCenterOnSelf = true;
             _mapController.move(pos, _mapController.camera.zoom);
@@ -884,7 +894,11 @@ class _HomeScreenState extends State<HomeScreen>
                     spacing: 16,
                     runSpacing: 4,
                     children: [
-                      Text('时长：${_formatElapsed(_rideElapsedSeconds)}'),
+                      ValueListenableBuilder<int>(
+                        valueListenable: _rideElapsedNotifier,
+                        builder: (context, seconds, _) =>
+                            Text('时长：${_formatElapsed(seconds)}'),
+                      ),
                       Text('距离：${data['rideDistance']}m'),
                       Text(
                           '计费：${((data['costFee'] as num? ?? 0) / 100).toStringAsFixed(2)}元'),
@@ -1026,9 +1040,6 @@ class _HomeScreenState extends State<HomeScreen>
     final ridingCarId = _rideInfo?['carId']?.toString();
     final selectedBikeId =
         _selectedBikeId != ridingCarId ? _selectedBikeId : null;
-    final normalBikes = _bikes.values
-        .where((b) => b.carId != ridingCarId && b.carId != selectedBikeId)
-        .toList();
     final selectedBike = selectedBikeId != null ? _bikes[selectedBikeId] : null;
     final ridingBike = ridingCarId != null ? _bikes[ridingCarId] : null;
 
@@ -1053,6 +1064,9 @@ class _HomeScreenState extends State<HomeScreen>
                     ~InteractiveFlag.doubleTapZoom,
               ),
               onTap: (_, __) => setState(() => _selectedBikeId = null),
+              onPositionChanged: (pos, hasGesture) {
+                _visibleBoundsNotifier.value = pos.visibleBounds;
+              },
             ),
             children: [
               TileLayer(
@@ -1133,15 +1147,31 @@ class _HomeScreenState extends State<HomeScreen>
                         )),
                   ],
                 ),
-              MarkerLayer(
-                markers: normalBikes.map((bike) {
-                  return Marker(
-                    point: bike.displayPos,
-                    width: 18,
-                    height: 18,
-                    child: _buildBikeMarker(bike, _BikeMarkerStyle.normal),
+              ValueListenableBuilder<LatLngBounds?>(
+                valueListenable: _visibleBoundsNotifier,
+                builder: (context, bounds, child) {
+                  if (bounds == null) {
+                    return const SizedBox.shrink();
+                  }
+                  final normalBikes = _bikes.values.where((bike) {
+                    return bike.carId != ridingCarId &&
+                        bike.carId != selectedBikeId &&
+                        bounds.contains(bike.displayPos);
+                  }).toList();
+                  return MarkerLayer(
+                    markers: normalBikes.map((bike) {
+                      return Marker(
+                        point: bike.displayPos,
+                        width: 18,
+                        height: 18,
+                        child: _buildBikeMarker(
+                          bike,
+                          _BikeMarkerStyle.normal,
+                        ),
+                      );
+                    }).toList(),
                   );
-                }).toList(),
+                },
               ),
               if (selectedBike != null)
                 MarkerLayer(
@@ -1167,15 +1197,18 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ],
                 ),
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _selfPos,
-                    width: 50,
-                    height: 50,
-                    child: _buildSelfMarker(),
-                  ),
-                ],
+              ValueListenableBuilder<ll.LatLng>(
+                valueListenable: _selfPosNotifier,
+                builder: (context, pos, _) => MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: pos,
+                      width: 50,
+                      height: 50,
+                      child: _buildSelfMarker(),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
