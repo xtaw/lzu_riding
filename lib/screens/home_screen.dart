@@ -48,6 +48,15 @@ class _HomeScreenState extends State<HomeScreen>
   final _api = XiaoanApi();
   final _mapController = MapController();
 
+  final Map<String, List<ll.LatLng>> _parkingPolygonsById = {};
+  final Map<String, List<ll.LatLng>> _noParkingPolygonsById = {};
+  final Map<String, ll.LatLng> _parkingPointsById = {};
+  final Map<String, ll.LatLng> _noParkingPointsById = {};
+  List<List<ll.LatLng>> _serviceAreaPolygons = [];
+  bool _showParking = true;
+  bool _loadingFences = false;
+  Timer? _fenceTimer;
+
   final Map<String, _BikeMarker> _bikes = {};
   String? _selectedBikeId;
   Timer? _selectedRefreshTimer;
@@ -85,7 +94,12 @@ class _HomeScreenState extends State<HomeScreen>
     )..repeat();
     _loadSettings();
     _initLocation();
+    _loadFences();
     _refreshRideInfo();
+    _fenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      final selected = _selectedBikeId != null ? _bikes[_selectedBikeId] : null;
+      _loadFences(selected?.displayPos);
+    });
     _selectedRefreshTimer = Timer.periodic(
         const Duration(seconds: 1), (_) => _refreshSelectedBike());
     _rideInfoTimer =
@@ -112,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     _posSub?.cancel();
+    _fenceTimer?.cancel();
     _selectedRefreshTimer?.cancel();
     _rideInfoTimer?.cancel();
     _rideTickTimer?.cancel();
@@ -127,6 +142,103 @@ class _HomeScreenState extends State<HomeScreen>
     final lng = (data['lng'] as num?)?.toDouble();
     if (lat != null && lng != null) return ll.LatLng(lat, lng);
     return _selfPos;
+  }
+
+  List<ll.LatLng> _parsePointList(List? pointList) {
+    final result = <ll.LatLng>[];
+    for (final p in pointList ?? []) {
+      if (p is List && p.length >= 2) {
+        result
+            .add(ll.LatLng((p[1] as num).toDouble(), (p[0] as num).toDouble()));
+      }
+    }
+    return result;
+  }
+
+  Future<void> _loadFences([ll.LatLng? pos]) async {
+    if (_loadingFences) return;
+    final target = pos ?? _selfPos;
+    setState(() => _loadingFences = true);
+    try {
+      final service = await _api.getServiceArea(
+          lat: target.latitude, lng: target.longitude);
+      final serviceId = service['id']?.toString();
+      final servicePoints = _parsePointList(service['pointList'] as List?);
+      final serviceAreaPolygons =
+          servicePoints.isNotEmpty ? [servicePoints] : <List<ll.LatLng>>[];
+
+      final newParkingPolygons = <String, List<ll.LatLng>>{};
+      final newNoParkingPolygons = <String, List<ll.LatLng>>{};
+      final newParkingPoints = <String, ll.LatLng>{};
+      final newNoParkingPoints = <String, ll.LatLng>{};
+
+      if (serviceId != null && serviceId.isNotEmpty) {
+        final fence = await _api.getNearFence(
+          lat: target.latitude,
+          lng: target.longitude,
+          serviceId: serviceId,
+        );
+        for (final raw in (fence['parkings'] as List?) ?? []) {
+          final m = (raw as Map).cast<String, dynamic>();
+          final id = m['id']?.toString();
+          if (id == null) continue;
+          final lat = (m['centerLat'] as num?)?.toDouble();
+          final lng = (m['centerLng'] as num?)?.toDouble();
+          if (lat != null && lng != null)
+            newParkingPoints[id] = ll.LatLng(lat, lng);
+          final shape = m['shapeType']?.toString().toLowerCase();
+          if (shape != 'circle') {
+            final pts = _parsePointList(m['pointList'] as List?);
+            if (pts.isNotEmpty) newParkingPolygons[id] = pts;
+          }
+        }
+        for (final raw in (fence['noParkings'] as List?) ?? []) {
+          final m = (raw as Map).cast<String, dynamic>();
+          final id = m['id']?.toString();
+          if (id == null) continue;
+          final lat = (m['centerLat'] as num?)?.toDouble();
+          final lng = (m['centerLng'] as num?)?.toDouble();
+          if (lat != null && lng != null)
+            newNoParkingPoints[id] = ll.LatLng(lat, lng);
+          final shape = m['shapeType']?.toString().toLowerCase();
+          if (shape != 'circle') {
+            final pts = _parsePointList(m['pointList'] as List?);
+            if (pts.isNotEmpty) newNoParkingPolygons[id] = pts;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _serviceAreaPolygons = serviceAreaPolygons;
+        _parkingPolygonsById.addAll(newParkingPolygons);
+        _noParkingPolygonsById.addAll(newNoParkingPolygons);
+        _parkingPointsById.addAll(newParkingPoints);
+        _noParkingPointsById.addAll(newNoParkingPoints);
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('获取服务区/还车点失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingFences = false);
+    }
+  }
+
+  Widget _parkingBadge({required Color borderColor, required Widget child}) {
+    return Container(
+      width: 20,
+      height: 20,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: borderColor, width: 1.5),
+        boxShadow: const [BoxShadow(blurRadius: 2, color: Colors.black26)],
+      ),
+      alignment: Alignment.center,
+      child: child,
+    );
   }
 
   void _updateBikeMarkerFromRide(Map<String, dynamic> data) {
@@ -614,6 +726,7 @@ class _HomeScreenState extends State<HomeScreen>
     var bike = _bikes[carId];
     if (bike == null) return;
     setState(() => _selectedBikeId = carId);
+    _loadFences(bike.displayPos);
     try {
       final data = await _api.getCarInfoData(carId);
       final lat = (data['lat'] as num?)?.toDouble() ?? bike.displayPos.latitude;
@@ -920,6 +1033,13 @@ class _HomeScreenState extends State<HomeScreen>
     final ridingBike = ridingCarId != null ? _bikes[ridingCarId] : null;
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton.small(
+        onPressed: () => setState(() => _showParking = !_showParking),
+        backgroundColor: _showParking ? const Color(0xFF00C853) : Colors.grey,
+        tooltip: _showParking ? '隐藏停车点' : '显示停车点',
+        child: Icon(_showParking ? Icons.local_parking : Icons.visibility_off,
+            color: Colors.white),
+      ),
       body: Stack(
         children: [
           FlutterMap(
@@ -941,6 +1061,78 @@ class _HomeScreenState extends State<HomeScreen>
                 subdomains: const ['1', '2', '3', '4'],
                 userAgentPackageName: 'xtaw.lzu_riding',
               ),
+              if (_serviceAreaPolygons.isNotEmpty)
+                PolygonLayer(
+                  polygons: _serviceAreaPolygons
+                      .map((pts) => Polygon(
+                            points: pts,
+                            color: const Color(0x1A1677FF),
+                            borderColor: const Color(0xFF1677FF),
+                            borderStrokeWidth: 2,
+                          ))
+                      .toList(),
+                ),
+              if (_showParking && _noParkingPolygonsById.isNotEmpty)
+                PolygonLayer(
+                  polygons: _noParkingPolygonsById.values
+                      .map((pts) => Polygon(
+                            points: pts,
+                            color: const Color(0x33FF3B30),
+                            borderColor: const Color(0xFFFF3B30),
+                            borderStrokeWidth: 2,
+                          ))
+                      .toList(),
+                ),
+              if (_showParking && _parkingPolygonsById.isNotEmpty)
+                PolygonLayer(
+                  polygons: _parkingPolygonsById.values
+                      .map((pts) => Polygon(
+                            points: pts,
+                            color: const Color(0x3300C853),
+                            borderColor: const Color(0xFF00C853),
+                            borderStrokeWidth: 2,
+                          ))
+                      .toList(),
+                ),
+              if (_showParking &&
+                  (_parkingPointsById.isNotEmpty ||
+                      _noParkingPointsById.isNotEmpty))
+                MarkerLayer(
+                  markers: [
+                    ..._parkingPointsById.values.map((p) => Marker(
+                          point: p,
+                          width: 20,
+                          height: 20,
+                          child: _parkingBadge(
+                            borderColor: const Color(0xFF00C853),
+                            child: const Icon(Icons.local_parking,
+                                color: Color(0xFF00C853), size: 12),
+                          ),
+                        )),
+                    ..._noParkingPointsById.values.map((p) => Marker(
+                          point: p,
+                          width: 20,
+                          height: 20,
+                          child: _parkingBadge(
+                            borderColor: const Color(0xFFFF3B30),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                const Icon(Icons.local_parking,
+                                    color: Colors.black, size: 12),
+                                Transform.rotate(
+                                  angle: 0.785398,
+                                  child: Container(
+                                      width: 20,
+                                      height: 2,
+                                      color: const Color(0xFFFF3B30)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )),
+                  ],
+                ),
               MarkerLayer(
                 markers: normalBikes.map((bike) {
                   return Marker(

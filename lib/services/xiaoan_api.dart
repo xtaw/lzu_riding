@@ -36,7 +36,8 @@ class XiaoanApi {
   static const String _userAgent =
       'Mozilla/5.0 (Linux; Android 12; SM-F926U Build/V417IR; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/110.0.5481.154 Safari/537.36 MMWEBID/3244 MicroMessenger/8.0.80.3220(0x2800503E) WeChat/arm64 Weixin NetType/WIFI Language/en ABI/arm64 MiniProgramEnv/android';
 
-  static const String _mainBaseUrl = 'https://ebike-client-prod2.xiaoantech.com';
+  static const String _mainBaseUrl =
+      'https://ebike-client-prod2.xiaoantech.com';
 
   String _genTraceId() {
     final t = DateTime.now().millisecondsSinceEpoch;
@@ -121,11 +122,15 @@ class XiaoanApi {
     required String phone,
     required String smsCode,
   }) async {
-    final json = await _post(_mainBaseUrl, '/oauth/token', {
-      'grant_type': 'phone_code',
-      'phone': '+86-$phone',
-      'messageCode': smsCode,
-    }, basicAuth: true);
+    final json = await _post(
+        _mainBaseUrl,
+        '/oauth/token',
+        {
+          'grant_type': 'phone_code',
+          'phone': '+86-$phone',
+          'messageCode': smsCode,
+        },
+        basicAuth: true);
     final data = (json['data'] as Map?) ?? {};
     final accessToken =
         data['accessToken']?.toString() ?? data['access_token']?.toString();
@@ -149,10 +154,14 @@ class XiaoanApi {
     if (refreshToken == null || refreshToken.isEmpty) {
       throw XiaoanApiException('本地没有 refreshToken');
     }
-    final json = await _post(_mainBaseUrl, '/oauth/token', {
-      'grant_type': 'refresh_token',
-      'refresh_token': refreshToken,
-    }, basicAuth: true);
+    final json = await _post(
+        _mainBaseUrl,
+        '/oauth/token',
+        {
+          'grant_type': 'refresh_token',
+          'refresh_token': refreshToken,
+        },
+        basicAuth: true);
     final data = (json['data'] as Map?) ?? {};
     final accessToken =
         data['accessToken']?.toString() ?? data['access_token']?.toString();
@@ -165,7 +174,39 @@ class XiaoanApi {
       accessToken: accessToken,
       refreshToken: newRefreshToken ?? refreshToken,
     );
-    return XiaoanLoginResult(accessToken: accessToken, refreshToken: newRefreshToken);
+    return XiaoanLoginResult(
+        accessToken: accessToken, refreshToken: newRefreshToken);
+  }
+
+  Future<Map<String, dynamic>> getServiceArea({
+    required double lat,
+    required double lng,
+  }) async {
+    final json = await _post(
+        _mainBaseUrl,
+        '/client/fence/serviceArea/getByLocationV2',
+        {
+          'lat': lat,
+          'lng': lng,
+        },
+        auth: true);
+    return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> getNearFence({
+    required double lat,
+    required double lng,
+    required String serviceId,
+  }) async {
+    final json = await _post(
+        _mainBaseUrl,
+        '/client/fence/serviceArea/getNearFenceV2',
+        {
+          'locationDTO': {'lat': lat, 'lng': lng},
+          'serviceId': serviceId,
+        },
+        auth: true);
+    return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
   Future<Map<String, dynamic>> getCarInfoData(String carId) async {
@@ -182,13 +223,17 @@ class XiaoanApi {
     String bookId = '',
   }) async {
     final pin = await _storage.getPin() ?? '';
-    final json = await _post(_mainBaseUrl, '/client/rent/network/ride', {
-      'carId': carId,
-      'userLat': userLat,
-      'userLng': userLng,
-      'userPin': pin,
-      'bookId': bookId,
-    }, auth: true);
+    final json = await _post(
+        _mainBaseUrl,
+        '/client/rent/network/ride',
+        {
+          'carId': carId,
+          'userLat': userLat,
+          'userLng': userLng,
+          'userPin': pin,
+          'bookId': bookId,
+        },
+        auth: true);
     return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
@@ -197,18 +242,26 @@ class XiaoanApi {
     required double userLng,
   }) async {
     final pin = await _storage.getPin() ?? '';
-    final json = await _post(_mainBaseUrl, '/client/rent/getRideInfo', {
-      'userLat': userLat,
-      'userLng': userLng,
-      'userPin': pin,
-    }, auth: true);
+    final json = await _post(
+        _mainBaseUrl,
+        '/client/rent/getRideInfo',
+        {
+          'userLat': userLat,
+          'userLng': userLng,
+          'userPin': pin,
+        },
+        auth: true);
     return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
   Future<void> playBikeVoice(String imei) async {
-    await _post(_mainBaseUrl, '/client/paas/device/carSearchVoice', {
-      'imei': imei,
-    }, auth: true);
+    await _post(
+        _mainBaseUrl,
+        '/client/paas/device/carSearchVoice',
+        {
+          'imei': imei,
+        },
+        auth: true);
   }
 
   Future<void> tempPark({
@@ -217,12 +270,16 @@ class XiaoanApi {
     required double userLng,
   }) async {
     final pin = await _storage.getPin() ?? '';
-    await _post(_mainBaseUrl, '/client/rent/tempParking', {
-      'carId': carId,
-      'userLat': userLat,
-      'userLng': userLng,
-      'userPin': pin,
-    }, auth: true);
+    await _post(
+        _mainBaseUrl,
+        '/client/rent/tempParking',
+        {
+          'carId': carId,
+          'userLat': userLat,
+          'userLng': userLng,
+          'userPin': pin,
+        },
+        auth: true);
   }
 
   Future<void> endTempPark({
@@ -231,12 +288,16 @@ class XiaoanApi {
     required double userLng,
   }) async {
     final pin = await _storage.getPin() ?? '';
-    await _post(_mainBaseUrl, '/client/rent/endParking', {
-      'carId': carId,
-      'userLat': userLat,
-      'userLng': userLng,
-      'userPin': pin,
-    }, auth: true);
+    await _post(
+        _mainBaseUrl,
+        '/client/rent/endParking',
+        {
+          'carId': carId,
+          'userLat': userLat,
+          'userLng': userLng,
+          'userPin': pin,
+        },
+        auth: true);
   }
 
   Future<Map<String, dynamic>> returnBike({
@@ -246,13 +307,17 @@ class XiaoanApi {
     required double userLng,
   }) async {
     final pin = await _storage.getPin() ?? '';
-    final json = await _post(_mainBaseUrl, '/client/rent/network/return', {
-      'carId': carId,
-      'orderId': orderId,
-      'userLat': userLat,
-      'userLng': userLng,
-      'userPin': pin,
-    }, auth: true);
+    final json = await _post(
+        _mainBaseUrl,
+        '/client/rent/network/return',
+        {
+          'carId': carId,
+          'orderId': orderId,
+          'userLat': userLat,
+          'userLng': userLng,
+          'userPin': pin,
+        },
+        auth: true);
     return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
