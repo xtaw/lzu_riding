@@ -97,7 +97,6 @@ class _HomeScreenState extends State<HomeScreen>
     )..repeat();
     _loadSettings();
     _initLocation();
-    _loadFences();
     _refreshRideInfo();
     _fenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _loadFences();
@@ -495,6 +494,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (!_didCenterOnSelf) {
             _didCenterOnSelf = true;
             _mapController.move(pos, _mapController.camera.zoom);
+            _loadFences(pos);
           }
         },
         onError: (_) => _initLocation(),
