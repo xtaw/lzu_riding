@@ -308,7 +308,11 @@ class _HomeScreenState extends State<HomeScreen>
           _resetRideDuration(autoTempPark: _autoTempParkAfterAutoReset);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      if (e is XiaoanApiException && e.code == '15009') {
+        _rideInfo = null;
+      }
+    }
   }
 
   String _formatElapsed(int seconds) {
