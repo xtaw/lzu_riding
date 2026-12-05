@@ -1174,18 +1174,6 @@ class _HomeScreenState extends State<HomeScreen>
                   );
                 },
               ),
-              if (selectedBike != null)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: selectedBike.displayPos,
-                      width: 34,
-                      height: 34,
-                      child: _buildBikeMarker(
-                          selectedBike, _BikeMarkerStyle.selected),
-                    ),
-                  ],
-                ),
               if (ridingBike != null)
                 MarkerLayer(
                   markers: [
@@ -1211,6 +1199,18 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
               ),
+              if (selectedBike != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: selectedBike.displayPos,
+                      width: 34,
+                      height: 34,
+                      child: _buildBikeMarker(
+                          selectedBike, _BikeMarkerStyle.selected),
+                    ),
+                  ],
+                ),
             ],
           ),
           SafeArea(
