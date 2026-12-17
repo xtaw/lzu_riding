@@ -89,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _rideActionBusy = false;
   Timer? _rideInfoTimer;
   Timer? _rideTickTimer;
+  bool _unlocking = false;
 
   @override
   void initState() {
@@ -770,7 +771,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) _showBikeInfo(bike!);
   }
 
-  Future<void> _unlock(_BikeMarker bike) async {
+  Future<void> _unlock(_BikeMarker bike, BuildContext sheetCtx) async {
+    if (_unlocking) return;
+    _unlocking = true;
     try {
       await _api.openBikeByNetwork(
         carId: bike.carId,
@@ -778,7 +781,9 @@ class _HomeScreenState extends State<HomeScreen>
         userLng: bike.displayPos.longitude,
       );
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (sheetCtx.mounted && (ModalRoute.of(sheetCtx)?.isCurrent ?? false)) {
+        Navigator.of(sheetCtx).pop();
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('车辆 ${bike.carId} 开锁请求已发送')),
       );
@@ -794,6 +799,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('开锁失败：$e')));
+    } finally {
+      _unlocking = false;
     }
   }
 
@@ -802,54 +809,69 @@ class _HomeScreenState extends State<HomeScreen>
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.pedal_bike,
-                    color: bike.available ? Colors.green : Colors.red),
-                const SizedBox(width: 8),
-                Text('车辆 ${bike.carId}',
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _infoRow('电量', '${d['restBattery'] ?? '-'}%'),
-            _infoRow('剩余里程', '${d['restMileage'] ?? '-'} km'),
-            _infoRow('在线状态', d['isOnline'] == 1 ? '在线' : '离线'),
-            _infoRow('骑行状态', _ridingStateText(d['ridingState'])),
-            _infoRow('是否超出服务区', d['isOutofServAera'] == 1 ? '是' : '否'),
-            _infoRow('车辆类型', d['carType']?.toString() ?? '-'),
-            _infoRow('经纬度', '${d['lat']}, ${d['lng']}'),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _ringBikeFor(bike.data['imei']?.toString()),
-                    icon: const Icon(Icons.volume_up),
-                    label: const Text('响铃'),
-                  ),
-                ),
-                if (bike.available) ...[
+      builder: (_) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.pedal_bike,
+                      color: bike.available ? Colors.green : Colors.red),
                   const SizedBox(width: 8),
+                  Text('车辆 ${bike.carId}',
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _infoRow('电量', '${d['restBattery'] ?? '-'}%'),
+              _infoRow('剩余里程', '${d['restMileage'] ?? '-'} km'),
+              _infoRow('在线状态', d['isOnline'] == 1 ? '在线' : '离线'),
+              _infoRow('骑行状态', _ridingStateText(d['ridingState'])),
+              _infoRow('是否超出服务区', d['isOutofServAera'] == 1 ? '是' : '否'),
+              _infoRow('车辆类型', d['carType']?.toString() ?? '-'),
+              _infoRow('经纬度', '${d['lat']}, ${d['lng']}'),
+              const SizedBox(height: 16),
+              Row(
+                children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _unlock(bike),
-                      icon: const Icon(Icons.lock_open),
-                      label: const Text('开锁骑行'),
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          _ringBikeFor(bike.data['imei']?.toString()),
+                      icon: const Icon(Icons.volume_up),
+                      label: const Text('响铃'),
                     ),
                   ),
+                  if (bike.available) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _unlocking
+                            ? null
+                            : () async {
+                                final f = _unlock(bike, sheetCtx);
+                                setSheetState(() {});
+                                await f;
+                                if (sheetCtx.mounted) setSheetState(() {});
+                              },
+                        icon: _unlocking
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.lock_open),
+                        label: Text(_unlocking ? '开锁中…' : '开锁骑行'),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
