@@ -13,6 +13,7 @@ import '../services/geo.dart';
 import '../services/token_storage.dart';
 import '../services/xiaoan_api.dart';
 import 'login_screen.dart';
+import 'profile_screen.dart';
 import 'qr_scan_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -529,6 +530,12 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
+
+  void _openProfile() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const ProfileScreen()),
     );
   }
 
@@ -1265,6 +1272,9 @@ class _HomeScreenState extends State<HomeScreen>
                             tooltip: '更多',
                             onSelected: (value) {
                               switch (value) {
+                                case 'profile':
+                                  _openProfile();
+                                  break;
                                 case 'settings':
                                   if (!_scanning) _showSettingsDialog();
                                   break;
@@ -1277,6 +1287,8 @@ class _HomeScreenState extends State<HomeScreen>
                               }
                             },
                             itemBuilder: (ctx) => const [
+                              PopupMenuItem(
+                                  value: 'profile', child: Text('个人中心')),
                               PopupMenuItem(
                                   value: 'settings', child: Text('设置')),
                               PopupMenuItem(
