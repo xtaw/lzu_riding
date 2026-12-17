@@ -340,6 +340,43 @@ class XiaoanApi {
     return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
+  List<Map<String, dynamic>> _mapList(dynamic v) {
+    if (v is Map && v['data'] is List) v = v['data'];
+    if (v is! List) return [];
+    return v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getRidingCardConfigs(
+      String serviceId) async {
+    final json = await _postAuthed(
+        '/ebike_marketing/riding_config/client/platform/riding_config_list', {
+      'service_id': serviceId,
+    });
+    return _mapList(json['data']);
+  }
+
+  Future<Map<String, dynamic>> getRidingCardConfigDetail(
+      String configId) async {
+    final json = await _postAuthed(
+        '/ebike_marketing/riding_config/client/platform/riding_config_detail', {
+      'riding_card_config_id': configId,
+    });
+    return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> getRidingCardRule(String serviceId) async {
+    final json = await _postAuthed(
+        '/ebike_marketing/riding_config/client/platform/riding_config_get_rule',
+        {
+          'service_id': serviceId,
+        });
+    final data = json['data'];
+    if (data is Map && data['data'] is Map) {
+      return (data['data'] as Map).cast<String, dynamic>();
+    }
+    return data is Map ? data.cast<String, dynamic>() : {};
+  }
+
   Future<void> logout() => _storage.clear();
 }
 

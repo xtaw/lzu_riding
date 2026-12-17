@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/token_storage.dart';
 import '../services/xiaoan_api.dart';
 import 'login_screen.dart';
+import 'wallet_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -422,12 +423,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Expanded(
                   child: Text('骑行卡', style: theme.textTheme.titleMedium),
                 ),
-                if (ruleInfo != null)
-                  Text(ruleInfo,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant)),
+                FilledButton.tonal(
+                  onPressed: _openWallet,
+                  child: const Text('可购买的卡'),
+                ),
               ],
             ),
+            if (ruleInfo != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(ruleInfo,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              ),
             const SizedBox(height: 12),
             if (_cardsError != null && active.isEmpty)
               Text('查询失败：$_cardsError',
@@ -473,6 +481,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openWallet() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => WalletScreen(
+          pin: _str(_person?['pin']),
+          serviceId: _str(_person?['serviceId']),
+        ),
+      ),
+    );
+    if (mounted) _load();
   }
 
   Future<void> _copy(String text, String toast) async {

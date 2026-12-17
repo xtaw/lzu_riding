@@ -15,6 +15,7 @@ import '../services/xiaoan_api.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'qr_scan_screen.dart';
+import 'wallet_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -536,6 +537,12 @@ class _HomeScreenState extends State<HomeScreen>
   void _openProfile() {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const ProfileScreen()),
+    );
+  }
+
+  void _openWallet() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const WalletScreen()),
     );
   }
 
@@ -1275,6 +1282,9 @@ class _HomeScreenState extends State<HomeScreen>
                                 case 'profile':
                                   _openProfile();
                                   break;
+                                case 'wallet':
+                                  _openWallet();
+                                  break;
                                 case 'settings':
                                   if (!_scanning) _showSettingsDialog();
                                   break;
@@ -1289,6 +1299,8 @@ class _HomeScreenState extends State<HomeScreen>
                             itemBuilder: (ctx) => const [
                               PopupMenuItem(
                                   value: 'profile', child: Text('个人中心')),
+                              PopupMenuItem(
+                                  value: 'wallet', child: Text('余额与骑行卡')),
                               PopupMenuItem(
                                   value: 'settings', child: Text('设置')),
                               PopupMenuItem(
